@@ -7,3 +7,8 @@ dist/
 build-smoke/
 *.pyc
 .matplotlib-cache/
+.venv-cpp/
+.venv-build/
+*.egg-info/
+*.pyd
+*.so

@@ -5,6 +5,23 @@ from advanced_models import packet, scene, chart, line, metric
 
 PARTICLE_MODELS = {'gas_box', 'nbody'}
 
+try:
+    import _dynamis_native as native
+except (ImportError, OSError):
+    native = None
+
+HAS_NATIVE = getattr(native, 'api_version', None) == 1
+
+
+def resolve_engine(mode):
+    if mode == 'auto':
+        return 'cpp' if HAS_NATIVE else 'python'
+    if mode not in ('cpp', 'python'):
+        raise ValueError('Selecciona auto, cpp o python para el motor de partículas.')
+    if mode == 'cpp' and not HAS_NATIVE:
+        raise ValueError('Falta el módulo C++ compatible. Prepara el entorno híbrido o elige Python.')
+    return mode
+
 
 def validate_particles(model, p, config):
     n = p['bodies']
@@ -36,11 +53,13 @@ def nonoverlapping_positions(n, half, radius, rng):
 def elastic_pair(positions, velocities, i, j, radius):
     """Impulso normal entre masas iguales; devuelve si hubo choque entrante."""
     displacement = positions[i]-positions[j]
-    distance = np.linalg.norm(displacement)
+    # Igual orden escalar que en C++ para evitar que una reducción BLAS
+    # cambie el orden de los contactos tras muchos rebotes.
+    distance = np.sqrt(sum(x*x for x in displacement))
     if distance >= 2*radius:
         return False
     normal = displacement / distance if distance > 1e-14 else np.array([1., 0., 0.])
-    approach = np.dot(velocities[i]-velocities[j], normal)
+    approach = sum(a*b for a,b in zip(velocities[i]-velocities[j], normal))
     collided = approach < 0
     if collided:
         velocities[i] -= approach*normal
@@ -54,6 +73,8 @@ def elastic_pair(positions, velocities, i, j, radius):
 def reflect_walls(positions, velocities, half, mass):
     impulse = 0.
     vector = np.zeros(3)
+    if np.max(np.abs(positions)) <= half:
+        return impulse, vector
     for axis in range(3):
         for sign in [-1, 1]:
             outside = sign*positions[:,axis] > half
@@ -78,14 +99,9 @@ def particle_frames(t, positions, velocities, unit):
     return data
 
 
-def gas_box(config, p):
-    rng = np.random.default_rng(config.seed)
-    n, L, radius, mass = p['bodies'],p['box'],p['radius'],p['body_mass']
+def _gas_python(pos, vel, t, L, radius, mass, step):
+    n = len(pos)
     half = L/2-radius
-    pos = nonoverlapping_positions(n,half,radius,rng)
-    vel = rng.normal(size=(n,3));vel -= vel.mean(axis=0)
-    vel *= p['rms_speed']/np.sqrt(np.mean(np.sum(vel**2,axis=1)))
-    t = np.linspace(0,config.duration,config.solver.points)
     positions = np.empty((len(t),n,3));velocities = np.empty_like(positions)
     pressures = np.zeros(len(t));collisions = np.zeros(len(t),dtype=int)
     wall_vectors = np.zeros((len(t),3));steps=0;count=0;impulse=0.;wall_vector=np.zeros(3)
@@ -94,7 +110,7 @@ def gas_box(config, p):
     for frame in range(1,len(t)):
         remaining = t[frame]-t[frame-1]
         while remaining > 1e-13:
-            dt = min(remaining,p['step'],.3*radius/max(np.max(np.linalg.norm(vel,axis=1)),1e-15))
+            dt = min(remaining,step,.3*radius/max(np.max(np.linalg.norm(vel,axis=1)),1e-15))
             steps += 1
             if steps*n*n > 100_000_000:
                 raise ValueError('El paso limitado por la rapidez supera el presupuesto. Reduce velocidad, N o duración.')
@@ -108,6 +124,21 @@ def gas_box(config, p):
             remaining -= dt
         positions[frame],velocities[frame] = pos,vel
         pressures[frame] = impulse/(6*L*L*t[frame]);collisions[frame]=count;wall_vectors[frame]=wall_vector
+    return positions, velocities, pressures, collisions, wall_vectors, steps
+
+
+def gas_box(config, p, engine):
+    rng = np.random.default_rng(config.seed)
+    n, L, radius, mass = p['bodies'],p['box'],p['radius'],p['body_mass']
+    half = L/2-radius
+    pos = nonoverlapping_positions(n,half,radius,rng)
+    vel = rng.normal(size=(n,3));vel -= vel.mean(axis=0)
+    vel *= p['rms_speed']/np.sqrt(np.mean(np.sum(vel**2,axis=1)))
+    t = np.linspace(0,config.duration,config.solver.points)
+    integrate = native.gas if engine == 'cpp' else _gas_python
+    positions, velocities, pressures, collisions, wall_vectors, steps = integrate(
+        pos, vel, t, L, radius, mass, p['step'])
+    count = collisions[-1]
     energy = .5*mass*np.sum(velocities**2,axis=(1,2))
     momentum = mass*np.sum(velocities,axis=1)
     balance = np.linalg.norm(momentum+wall_vectors-momentum[0],axis=1)
@@ -136,9 +167,9 @@ def gas_box(config, p):
         datasets={'Trayectorias de partículas':particle_frames(t,positions,velocities,'m')})
 
 
-def pair_acceleration(positions, mass, charges, coupling, softening, interaction):
+def pair_acceleration(positions, mass, charges, coupling, softening, interaction, pairs=None):
     """Suma por pares de fuerzas centrales con potencial de Plummer."""
-    n=len(positions);ii,jj=np.triu_indices(n,1)
+    ii,jj = np.triu_indices(len(positions),1) if pairs is None else pairs
     displacement=positions[ii]-positions[jj]
     distance2=np.sum(displacement**2,axis=1)+softening**2
     coefficient = (-coupling*mass*mass*np.ones(len(ii)) if interaction=='gravity'
@@ -163,27 +194,38 @@ def initial_cloud(p, seed):
     return pos,vel,charges
 
 
-def integrate_cloud(p, config, divisor=1):
-    pos,vel,charges=initial_cloud(p,config.seed)
-    t=np.linspace(0,config.duration,config.solver.points)
+def _cloud_python(pos, vel, t, charges, p, divisor):
+    pairs = np.triu_indices(len(pos), 1)
     positions=np.empty((len(t),len(pos),3));velocities=np.empty_like(positions);potential=np.empty(len(t))
-    acceleration,potential[0]=pair_acceleration(pos,p['body_mass'],charges,p['coupling'],p['softening'],p['interaction'])
+    acceleration,potential[0]=pair_acceleration(pos,p['body_mass'],charges,p['coupling'],p['softening'],p['interaction'],pairs)
     positions[0],velocities[0]=pos,vel;steps=0
     for frame in range(1,len(t)):
         span=t[frame]-t[frame-1];substeps=max(1,int(np.ceil(span/p['step'])))*divisor;dt=span/substeps
         for _ in range(substeps):
             pos=pos+dt*vel+.5*dt*dt*acceleration
-            following,U=pair_acceleration(pos,p['body_mass'],charges,p['coupling'],p['softening'],p['interaction'])
+            following,U=pair_acceleration(pos,p['body_mass'],charges,p['coupling'],p['softening'],p['interaction'],pairs)
             vel=vel+.5*dt*(acceleration+following);acceleration=following;steps+=1
         positions[frame],velocities[frame],potential[frame]=pos,vel,U
+    return positions, velocities, potential, steps
+
+
+def integrate_cloud(p, config, divisor=1, *, engine='python'):
+    pos,vel,charges=initial_cloud(p,config.seed)
+    t=np.linspace(0,config.duration,config.solver.points)
+    if engine == 'cpp':
+        positions, velocities, potential, steps = native.cloud(
+            pos, vel, t, charges, p['body_mass'], p['coupling'], p['softening'],
+            p['interaction'] == 'electric', p['step'], divisor)
+    else:
+        positions, velocities, potential, steps = _cloud_python(pos, vel, t, charges, p, divisor)
     if not np.isfinite(positions).all() or not np.isfinite(velocities).all():
         raise ValueError('La nube produjo valores no finitos; reduce el paso o el acoplamiento.')
     return t,positions,velocities,potential,charges,steps
 
 
-def nbody(config,p):
-    t,positions,velocities,U,charges,steps=integrate_cloud(p,config)
-    _,ref,_,_,_,_=integrate_cloud(p,config,2)
+def nbody(config,p,engine):
+    t,positions,velocities,U,charges,steps=integrate_cloud(p,config,engine=engine)
+    _,ref,_,_,_,_=integrate_cloud(p,config,2,engine=engine)
     K=.5*p['body_mass']*np.sum(velocities**2,axis=(1,2));energy=K+U
     scale=max(K[0]+abs(U[0]),1e-30);drift=np.max(np.abs(energy-energy[0]))/scale
     momentum=p['body_mass']*np.sum(velocities,axis=1)
@@ -216,5 +258,11 @@ def nbody(config,p):
            'Propiedades iniciales':pd.DataFrame(dict(particle=np.arange(1,p['bodies']+1),mass_uM=p['body_mass'],charge_uQ=charges))})
 
 
-def run_particles(config,p):
-    return {'gas_box':gas_box,'nbody':nbody}[config.model](config,p)
+def run_particles(config, p, engine='auto'):
+    selected = resolve_engine(engine)
+    output = {'gas_box':gas_box, 'nbody':nbody}[config.model](config, p, selected)
+    extra = output['extra']
+    extra['engine'] = selected
+    label = 'C++17' if selected == 'cpp' else 'Python / NumPy'
+    extra['diagnostic'] = f'<b>Motor de partículas · {label}</b><br>' + extra['diagnostic']
+    return output

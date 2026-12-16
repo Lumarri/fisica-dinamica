@@ -499,13 +499,13 @@ RUNNERS={'pendulum':pendulum,'double_pendulum':double_pendulum,'projectile':proj
          'rutherford':rutherford,'radioactive':radioactive,'two_body':two_body,'quantum_barrier':quantum_barrier}
 
 
-def run_advanced(config):
+def run_advanced(config, *, engine='auto'):
     parameters=MODELS[config.model].values(config.parameters)
     validate_model(config.model,parameters,config)
     config.parameters=parameters
     from particle_simulator import PARTICLE_MODELS, run_particles
     from dynamic_systems import DYNAMIC_MODELS, run_dynamics
-    if config.model in PARTICLE_MODELS:return run_particles(config,parameters)
+    if config.model in PARTICLE_MODELS:return run_particles(config,parameters,engine)
     if config.model in DYNAMIC_MODELS:return run_dynamics(config,parameters)
     from spatial_models import SPATIAL_MODELS, run_spatial
     from graph_models import GRAPH_MODELS, run_graph

@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - '**.py'
+      - 'native/**'
       - '**.spec'
       - 'requirements*.txt'
       - '.github/workflows/windows.yml'
@@ -25,14 +26,17 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-build.txt
-      - run: python -m pip install -r requirements-build.txt
+            native/pyproject.toml
+      - run: python -m pip install -r requirements-build.txt ./native
+      - run: python -c "from particle_simulator import resolve_engine; resolve_engine('cpp')"
       - run: python -m unittest discover -s tests -v
       - run: python -m PyInstaller --noconfirm --clean Dynamis.spec
       - name: Verify the packaged application
         shell: python
         run: |
           import subprocess
-          subprocess.run(['dist/Dynamis.exe', '--smoke-test', 'build-smoke'], check=True, timeout=240)
+          subprocess.run(['dist/Dynamis.exe', '--smoke-test', 'build-smoke', '--require-native'], check=True, timeout=240)
+      - run: python scripts/benchmark.py --repeat 3 --output build-smoke/benchmark.json
       - run: python -m pip freeze > build-smoke/dependencies.txt
       - uses: actions/upload-artifact@v4
         with:

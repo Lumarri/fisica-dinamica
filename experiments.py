@@ -138,13 +138,13 @@ class ExperimentResult:
         return frame
 
 
-def run_experiment(config):
+def run_experiment(config, *, engine='auto'):
     config.validate()
     # Copia: el resultado siempre describe los parámetros que lo produjeron.
     config = ExperimentConfig.from_dict(config.to_dict())
     if config.model not in {'oscillator','lorenz','ensemble'}:
         from advanced_models import run_advanced
-        return ExperimentResult(config=config, **run_advanced(config))
+        return ExperimentResult(config=config, **run_advanced(config, engine=engine))
     if config.model == "ensemble":
         config.damping = 0.
         e = harmonic_ensemble(count=config.count, seed=config.seed,

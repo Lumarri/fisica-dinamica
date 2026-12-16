@@ -1,10 +1,10 @@
 """Paneles nativos de consulta, ejemplos y datos."""
 import html
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 from PySide6.QtGui import QKeySequence,QFont
 from PySide6.QtWidgets import (QAbstractItemView,QApplication,QComboBox,QHBoxLayout,QLabel,QLineEdit,
-                              QTableWidget,QTableWidgetItem,QTextBrowser,QVBoxLayout,QWidget)
+                              QTableView,QTableWidget,QTableWidgetItem,QTextBrowser,QVBoxLayout,QWidget)
 from catalog import MODELS, EXAMPLES
 from particle_data import PARTICLES
 
@@ -13,24 +13,78 @@ def esc(value):
     return html.escape(str(value))
 
 
-class CopyTable(QTableWidget):
+class CopySupport:
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setAlternatingRowColors(True)
-        self.number_font=QFont("cmr10",12)
-        self.setStyleSheet('QTableWidget { background:#14243b; alternate-background-color:#1b2e48; color:#e2edfc; gridline-color:#2e4767; border-top:1px solid #0c1727; border-left:1px solid #0c1727; border-right:1px solid #2e4565; border-bottom:1px solid #2e4565; border-radius:12px; selection-background-color:#284c75; selection-color:#e6f1ff; }')
+        self.setStyleSheet('QTableView { background:#14243b; alternate-background-color:#1b2e48; color:#e2edfc; gridline-color:#2e4767; border-top:1px solid #0c1727; border-left:1px solid #0c1727; border-right:1px solid #2e4565; border-bottom:1px solid #2e4565; border-radius:12px; selection-background-color:#284c75; selection-color:#e6f1ff; }')
 
     def keyPressEvent(self,event):
         if event.matches(QKeySequence.StandardKey.Copy):
-            indices=self.selectedIndexes()
-            if not indices:return
-            cells={(i.row(),i.column()) for i in indices}
-            rows=range(min(i.row() for i in indices),max(i.row() for i in indices)+1)
-            cols=range(min(i.column() for i in indices),max(i.column() for i in indices)+1)
-            text='\n'.join('\t'.join(self.item(r,c).text() if (r,c) in cells and self.item(r,c) else '' for c in cols) for r in rows)
-            QApplication.clipboard().setText(text)
+            ranges = self.selectionModel().selection()
+            if not ranges:
+                return
+            model = self.model()
+            left = min(block.left() for block in ranges)
+            right = max(block.right() for block in ranges)
+            rows = []
+            for row in range(min(b.top() for b in ranges), max(b.bottom() for b in ranges)+1):
+                cells = [''] * (right - left + 1)
+                for block in ranges:
+                    if block.top() <= row <= block.bottom():
+                        for col in range(block.left(), block.right()+1):
+                            cells[col-left] = str(model.index(row, col).data())
+                rows.append('\t'.join(cells))
+            QApplication.clipboard().setText('\n'.join(rows))
         else:super().keyPressEvent(event)
+
+
+class CopyTable(CopySupport, QTableWidget):
+    def __init__(self):
+        super().__init__()
+        self.number_font = QFont("cmr10", 12)
+
+
+class ResultsTable(CopySupport, QTableView):
+    pass
+
+
+class ResultsModel(QAbstractTableModel):
+    """Lee solo los valores solicitados por la vista y conserva los tipos por columna."""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.columns = []
+        self.names = []
+        self.number_font = QFont("cmr10", 12)
+
+    def replace_frame(self, frame):
+        self.beginResetModel()
+        self.columns = [series.to_numpy(copy=False) for _,series in frame.items()]
+        self.names = [str(name) for name in frame.columns]
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() or not self.columns else len(self.columns[0])
+
+    def columnCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.columns)
+
+    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
+        if role == Qt.ItemDataRole.DisplayRole:
+            return self.names[section] if orientation == Qt.Orientation.Horizontal else str(section+1)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid():
+            return None
+        if role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.FontRole):
+            return None
+        value = self.columns[index.column()][index.row()]
+        if role == Qt.ItemDataRole.FontRole:
+            return self.number_font if isinstance(value, (int,float,np.number)) else None
+        if role == Qt.ItemDataRole.DisplayRole and isinstance(value, (float,np.floating)):
+            return format(float(value), '.9g')
+        return str(value)
 
 
 class DatasetPanel(QWidget):
@@ -41,7 +95,11 @@ class DatasetPanel(QWidget):
         row=QHBoxLayout();row.addWidget(QLabel('Conjunto de datos'))
         self.selector=QComboBox();row.addWidget(self.selector,1);box.addLayout(row)
         self.caption=QLabel('Ejecuta una simulación para consultar sus datos.');self.caption.setWordWrap(True);self.caption.setObjectName('muted');box.addWidget(self.caption)
-        self.table=CopyTable();box.addWidget(self.table,1)
+        self.table = ResultsTable()
+        self.model = ResultsModel(self.table)
+        self.table.setModel(self.model)
+        self.table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        box.addWidget(self.table,1)
         help_label=QLabel('Selecciona celdas y pulsa Ctrl+C. Exportar CSV guarda todas las filas del conjunto seleccionado y su configuración.');help_label.setObjectName('muted');help_label.setWordWrap(True);box.addWidget(help_label)
         self.selector.currentTextChanged.connect(self.refresh)
 
@@ -56,18 +114,12 @@ class DatasetPanel(QWidget):
     def refresh(self,*_):
         frame=self.current_frame()
         if frame is None:return
-        maximum=min(1000,len(frame))
-        self.table.setUpdatesEnabled(False)
-        self.table.clear();self.table.setRowCount(maximum);self.table.setColumnCount(len(frame.columns))
-        self.table.setHorizontalHeaderLabels([str(c) for c in frame.columns])
-        for row,values in enumerate(frame.head(maximum).itertuples(index=False,name=None)):
-            for col,value in enumerate(values):
-                text=format(float(value),'.9g') if isinstance(value,(float,np.floating)) else str(value)
-                item=QTableWidgetItem(text);item.setToolTip(str(value))
-                if isinstance(value,(int,float,np.number)):item.setFont(self.table.number_font)
-                self.table.setItem(row,col,item)
-        self.table.resizeColumnsToContents();self.table.setUpdatesEnabled(True)
-        self.caption.setText(f'{self.selector.currentText()} · {len(frame):,} filas · vista de las primeras {maximum:,}. Las unidades figuran en las columnas. CSV conserva 17 cifras significativas de float64.')
+        self.model.replace_frame(frame)
+        metrics = self.table.horizontalHeader().fontMetrics()
+        for col, name in enumerate(self.model.names):
+            self.table.setColumnWidth(col, max(150, metrics.horizontalAdvance(name)+32))
+        self.table.scrollToTop()
+        self.caption.setText(f'{self.selector.currentText()} · {len(frame):,} filas · Las unidades figuran en las columnas. CSV conserva 17 cifras significativas de float64.')
 
 
 class GuidePanel(QTextBrowser):

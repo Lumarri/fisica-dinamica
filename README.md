@@ -14,19 +14,29 @@ También se conservan los paquetes de verificación de cada compilación:
 
 El ejecutable empaquetado incluye Python y las bibliotecas necesarias. El artefacto conserva también capturas e informe de verificación. Las descargas de Actions requieren iniciar sesión en GitHub y caducan a los 14 días. El ejecutable es para Windows x64 y no incluye firma de código.
 
+## Entornos de trabajo y motor C++17
+
+En el menú **Entornos** puedes abrir ejemplos de partículas 3D, sistemas dinámicos, geometría, grafos y probabilidades en ventanas independientes. **Ctrl+Mayús+N** duplica el experimento actual y lo recalcula con sus parámetros, semilla y notas. Las ventanas comparten el proceso y mantienen resultados y controles separados. Para conservar variantes en disco, guarda cada una con un nombre distinto.
+
+El ejecutable usa **C++17** por defecto en el gas de esferas rígidas y en el simulador de N cuerpos con gravedad o fuerzas eléctricas. Python prepara las condiciones iniciales y analiza los resultados. Puedes cambiar el motor en cada ventana y volver a calcular para comparar con **Python / NumPy**. El pie de la ventana muestra el tiempo de cálculo sin el dibujo. La selección del motor dura la sesión y los proyectos JSON siguen siendo portátiles.
+
+Prueba a abrir **Entornos → Partículas 3D** y duplicar la ventana. Deja C++ en una y elige Python en la otra. Calcula de nuevo con la misma semilla y compara la energía, los choques y el tiempo. En sistemas caóticos, el redondeo puede separar las trayectorias a largo plazo.
+
 ### Desde VS Code o el código fuente
 
-Requiere Git, Python **3.11 o posterior** y, para editar, VS Code con las extensiones recomendadas. Clona `https://github.com/Lumarri/fisica-dinamica.git` con **F1 → Git: Clone**. En la terminal, dentro del repositorio:
+Abre el repositorio con **Git: Clone** en VS Code o actualiza tu copia con `git pull`. Instala Python 3.11 o posterior de 64 bits y las extensiones recomendadas. Para compilar C++ en Windows instala **Visual Studio Build Tools 2022** con **Desarrollo para el escritorio con C++**, MSVC y el SDK de Windows. El ejecutable descargado ya incluye el motor y funciona sin compilador.
 
-```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe app.py
-```
+En **Terminal → Ejecutar tarea**, prepara el entorno que necesites. También puedes usar los comandos de PowerShell de la tabla desde la raíz del proyecto.
 
-También puedes abrir `Iniciar_Dynamis.bat`, que prepara el entorno e instala las dependencias que faltan. La primera instalación necesita Internet. Para depurar, elige el intérprete de `.venv` con **Python: Select Interpreter** y pulsa **F5**.
+| Tarea de VS Code | Comando | Entorno |
+| --- | --- | --- |
+| Dynamis · Preparar Python | `py -3 scripts/prepare_env.py python` | `.venv` con Python y NumPy |
+| Dynamis · Preparar Python + C++17 | `py -3 scripts/prepare_env.py cpp` | `.venv-cpp` con ambos motores |
+| Dynamis · Preparar empaquetado | `py -3 scripts/prepare_env.py build` | `.venv-build` con C++ y PyInstaller |
 
-Si ya tienes el repositorio, actualízalo con `git pull` e instala de nuevo `requirements.txt` en tu entorno. En Linux/macOS también se puede ejecutar el código con `python app.py`; Ubuntu/Debian necesita `libegl1` y `libopengl0` para Qt. El flujo de empaquetado genera el ejecutable de Windows.
+En **Ejecutar y depurar** selecciona **Dynamis · Python + C++17** o **Dynamis · Python** y pulsa **F5**. Para iniciar desde PowerShell usa `.\.venv-cpp\Scripts\python.exe app.py` o `.\.venv\Scripts\python.exe app.py`. La primera instalación requiere Internet. Repite la tarea de preparación si cambian las dependencias o los archivos en `native/`.
+
+También puedes abrir `Iniciar_Dynamis.bat` para preparar y usar el entorno de Python. En Linux y macOS usa `python3` en lugar de `py -3` y, por ejemplo, `.venv-cpp/bin/python app.py`. En Ubuntu y Debian, Qt necesita `libegl1` y `libopengl0`. Para compilar la extensión instala también un compilador C++17 y los encabezados de Python.
 
 ## Diseño y secciones
 
@@ -93,7 +103,7 @@ Los [68 proyectos JSON de ejemplo](examples/) también se incluyen en el reposit
 - **3D:** giro con el ratón, acercamiento, planos XY/XZ/YZ, múltiples partículas animadas y controles de reproducción. Péndulos con varillas animadas y decaimiento de dos cuerpos con ambas trayectorias.
 - **Coordenadas explícitas:** una escena puede ser espacial, de estados o compleja. Los rótulos indican qué significa cada eje. La función de onda cuántica no se representa como trayectoria de una partícula.
 - **Fórmulas:** ecuaciones renderizadas en la ventana y diagnósticos del método utilizado.
-- **Datos:** tabla de hasta 1000 filas visibles, selección de conjuntos auxiliares y copia con Ctrl+C. Exportar CSV guarda **todas** las filas del conjunto seleccionado con 17 cifras significativas de float64.
+- **Datos:** tabla de todas las filas con formato bajo demanda, selección de conjuntos auxiliares y copia con Ctrl+C. Exportar CSV guarda **todas** las filas del conjunto seleccionado con 17 cifras significativas de float64.
 - **Proyectos:** esquema JSON v2 con modelo, parámetros completos, semilla, tolerancias y metadatos de investigación. Se siguen abriendo proyectos v1.
 - **Exportación:** CSV y `.experiment.json` asociado; figuras 3D, series o fórmulas en PNG a 220 dpi. La selección del conjunto se refleja en las columnas del CSV; el JSON conserva la configuración del experimento.
 - Cambiar parámetros desactiva la exportación y reproducción de resultados anteriores hasta volver a simular. Los cambios de notas y metadatos se incorporan al guardar/exportar.
@@ -114,20 +124,17 @@ Las simulaciones se ejecutan en segundo plano. Mientras se calcula, el programa 
 
 ## Construir el ejecutable
 
-En Windows, dentro del repositorio y con `.venv` creado:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean Dynamis.spec
-```
-
-El resultado es `dist\Dynamis.exe`. También puedes ejecutar `scripts/build_windows.ps1`. La compilación debe realizarse en Windows; un binario generado en Linux no es un `.exe` de Windows.
+Desde PowerShell en Windows x64 ejecuta `.\scripts\build_windows.ps1`. El script prepara `.venv-build`, compila la extensión, genera `dist\Dynamis.exe` y comprueba que el programa empaquetado ejecuta los modelos de partículas con C++.
 
 ## Validación
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv-cpp\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv-cpp\Scripts\python.exe scripts/benchmark.py --output tiempos.json
 ```
+
+El entorno Python omite las pruebas específicas de la extensión. La tarea **Dynamis · Comparar motores** mide los ejemplos de gas diluido, disco gravitatorio y nube eléctrica. Tras un calentamiento, alterna el orden de ejecución y publica medianas de cinco repeticiones junto con las diferencias máximas de posición y energía. Las cifras dependen del equipo y excluyen la interfaz y el dibujo. La compilación de Windows ejecuta tres repeticiones y guarda `benchmark.json` junto al informe.
 
 La interfaz utiliza PySide6/Qt 6.11.3, validado con Python 3.11. El iniciador de Windows actualiza esa dependencia si detecta otra versión.
 
@@ -146,6 +153,8 @@ El flujo de Windows construye el `.exe` y ejecuta la aplicación empaquetada con
 | `models.py` | Integrador y modelos originales |
 | `advanced_models.py` | Mecánica adicional, caos, partículas y barrera cuántica |
 | `particle_simulator.py` | Gas elástico y N cuerpos con fuerzas mutuas |
+| `native/particles.cpp` | Extensión C++17 con pybind11 para colisiones y Verlet |
+| `scripts/` | Instalación de entornos, comparación de motores y empaquetado |
 | `dynamic_systems.py` | Sistemas ampliados, condiciones vecinas, campos y barridos |
 | `spatial_models.py`, `graph_models.py` | Compton, Paul, geometría y dinámica de grafos |
 | `particle_data.py` | Propiedades de referencia y conversiones de unidades |

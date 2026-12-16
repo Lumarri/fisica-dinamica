@@ -1,5 +1,6 @@
 """Ventana nativa Qt del laboratorio DYNAMIS."""
 import html
+from time import perf_counter
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,7 @@ from catalog import MODELS, EXAMPLES
 from panels import DatasetPanel, GuidePanel, ParticlePanel
 from dashboard import Dashboard
 from models import SolverSettings
+from particle_simulator import HAS_NATIVE, PARTICLE_MODELS
 from plotting import AnalysisCanvas, FormulaCanvas, SceneCanvas
 from theme import setup_style, NeoSurface, NeoButton as QPushButton, NeoTabBar, NeoSlider as QSlider, LatexNumber
 
@@ -25,13 +27,17 @@ class SimulationWorker(QThread):
     completed = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, config, parent=None):
+    def __init__(self, config, parent=None, *, engine="auto"):
         super().__init__(parent)
         self.config = config
+        self.engine = engine
 
     def run(self):
         try:
-            self.completed.emit(run_experiment(self.config))
+            started = perf_counter()
+            result = run_experiment(self.config, engine=self.engine)
+            result.extra['compute_seconds'] = perf_counter() - started
+            self.completed.emit(result)
         except Exception as error:
             self.failed.emit(str(error))
 
@@ -79,6 +85,9 @@ class Workspace(QWidget):
 
 
 class MainWindow(QMainWindow):
+    # Una ventana de comparación sigue viva aunque se cierre la que la creó.
+    _independent = set()
+
     def __init__(self, *, auto_run=True):
         super().__init__()
         self.setWindowTitle('DYNAMIS 2 · Física, dinámica y partículas')
@@ -127,7 +136,35 @@ class MainWindow(QMainWindow):
             action = QAction(title, self); action.setShortcut(shortcut); action.triggered.connect(callback)
             menu.addAction(action)
         menu.addSeparator()
-        menu.addAction('Salir', self.close)
+        menu.addAction('Cerrar ventana', self.close)
+        environments = self.menuBar().addMenu('Entornos')
+        duplicate = environments.addAction('Duplicar experimento en otra ventana')
+        duplicate.setShortcut('Ctrl+Shift+N')
+        duplicate.triggered.connect(lambda: self.new_workspace())
+        environments.addSeparator()
+        for label, example in [('Partículas 3D', 'gas_dilute'), ('Sistemas dinámicos', 'rossler_classic'),
+                               ('Geometría', 'surface_torus'), ('Grafos', 'graph_heat_grid'),
+                               ('Probabilidades', 'ensemble_small')]:
+            action = environments.addAction(label)
+            action.triggered.connect(lambda checked=False, key=example: self.new_workspace(key))
+
+    def new_workspace(self, example=None):
+        try:
+            config = example_config(example) if example else self.collect_config()
+        except ValueError as error:
+            self.statusBar().showMessage(str(error), 8000)
+            return None
+        window = MainWindow(auto_run=False)
+        window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        MainWindow._independent.add(window)
+        window.destroyed.connect(lambda: MainWindow._independent.discard(window))
+        window.engine_selector.setCurrentIndex(self.engine_selector.currentIndex())
+        window.apply_config(config)
+        if example:
+            window.example_selector.setCurrentIndex(window.example_selector.findData(example))
+        window.show()
+        window.run_simulation()
+        return window
 
     def _build_navigation(self):
         frame=NeoSurface();layout=QHBoxLayout(frame);layout.setContentsMargins(12,9,12,9);layout.setSpacing(7)
@@ -280,6 +317,14 @@ class MainWindow(QMainWindow):
             self.model_selector.addItem(name, key)
         self.model_selector.currentIndexChanged.connect(self._model_changed)
         self.side_layout.addWidget(self.model_selector)
+        self.engine_selector = QComboBox()
+        self.engine_selector.setAccessibleName('Motor de partículas')
+        self.engine_selector.setToolTip('Motor para gas y N cuerpos en esta ventana')
+        if HAS_NATIVE:
+            self.engine_selector.addItem('Motor · C++17', 'cpp')
+        self.engine_selector.addItem('Motor · Python / NumPy', 'python')
+        self.engine_selector.currentIndexChanged.connect(self._mark_dirty)
+        self.side_layout.addWidget(self.engine_selector)
         self.model_summary = QLabel(); self.model_summary.setObjectName('muted'); self.model_summary.setWordWrap(True)
         self.side_layout.addWidget(self.model_summary)
         self.example_selector = QComboBox(); self.example_selector.currentIndexChanged.connect(self._example_changed)
@@ -423,6 +468,7 @@ class MainWindow(QMainWindow):
 
     def _configure_model(self, model, *, rebuild=True):
         spec = MODELS[model]; legacy = model in {'oscillator','lorenz','ensemble'}
+        self.engine_selector.setVisible(model in PARTICLE_MODELS)
         self.physical_group.setVisible(model in {'oscillator','ensemble'})
         self.physical_form.setRowVisible(self.fields['damping'], model == 'oscillator')
         self.lorenz_group.setVisible(model == 'lorenz')
@@ -535,7 +581,7 @@ class MainWindow(QMainWindow):
         self.csv_button.setEnabled(False); self.png_button.setEnabled(False)
         self.sidebar.setEnabled(False)
         self.state_label.setText('Calculando… la ventana permanece disponible')
-        self.worker = SimulationWorker(config, self)
+        self.worker = SimulationWorker(config, self, engine=self.engine_selector.currentData())
         self.worker.completed.connect(self.accept_result)
         self.worker.failed.connect(self._calculation_failed)
         self.worker.finished.connect(self._worker_finished)
@@ -555,8 +601,15 @@ class MainWindow(QMainWindow):
         self.scene_note.setText(descriptions.get(model,MODELS[model].scene_note)+' Arrastra para girar; usa las herramientas para acercar.')
         self.experiment_label.setText(MODEL_NAMES[model]+' · '+str(len(result.t))+' puntos · '+result.config.project_name[:100])
         self.experiment_label.setToolTip(result.config.project_name)
+        self.setWindowTitle(f'Dynamis 2.3 · {MODEL_NAMES[model]} · {result.config.project_name[:80]}')
         self.state_label.setText('Resultados actualizados · DOP853 y comparación de refinamiento' if MODELS[model].numeric
                                  else 'Resultados actualizados · consulta los supuestos y diagnósticos del modelo')
+        if 'engine' in result.extra:
+            label = 'C++17' if result.extra['engine'] == 'cpp' else 'Python / NumPy'
+            self.state_label.setText(f'Motor de partículas · {label}')
+        if 'compute_seconds' in result.extra:
+            elapsed = result.extra['compute_seconds']
+            self.state_label.setText(f'{self.state_label.text()} · {elapsed:.3f} s de cálculo')
         self.data_panel.set_result(result)
         self.dirty = False
         self.play_button.setEnabled(True); self.csv_button.setEnabled(True); self.png_button.setEnabled(True)

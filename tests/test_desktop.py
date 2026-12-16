@@ -213,6 +213,50 @@ class DesktopTests(unittest.TestCase):
         np.testing.assert_allclose(scene.edge_artist._segments3d,expected)
         self.assertEqual(len(scene.node_labels),32)
 
+    def test_virtual_results_can_scroll_and_copy_beyond_first_thousand(self):
+        r = run_experiment(ExperimentConfig(model='gas_box', duration=1,
+                           parameters={'bodies': 12}, solver=SolverSettings(points=200)))
+        self.window.accept_result(r)
+        self.window.navigate_section('resultados')
+        panel = self.window.data_panel
+        panel.selector.setCurrentText('Trayectorias de partículas')
+        table = panel.table
+        self.assertEqual(table.model().rowCount(), 2400)
+        last = table.model().index(2399, 2)
+        table.scrollTo(last)
+        table.setCurrentIndex(last)
+        QTest.keyClick(table, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(self.app.clipboard().text(), '12')
+        self.assertEqual(table.model().index(2399, 0).data(), '199')
+        panel.selector.setCurrentIndex(0)
+        self.assertEqual(table.model().rowCount(), 200)
+
+    def test_independent_window_owns_notes_workers_and_particle_engine(self):
+        self.window.apply_config(ExperimentConfig(model='gas_box', duration=1,
+                                 parameters={'bodies': 8}, solver=SolverSettings(points=200)))
+        self.window.engine_selector.setCurrentIndex(self.window.engine_selector.findData('python'))
+        self.window.notes.setPlainText('Original')
+        self.window.run_simulation()
+        clone = self.window.new_workspace()
+        try:
+            self.assertEqual(clone.notes.toPlainText(), 'Original')
+            clone.notes.setPlainText('Copia')
+            self.wait_worker()
+            if clone.worker is not None:
+                loop = QEventLoop()
+                clone.worker.finished.connect(loop.quit)
+                QTimer.singleShot(10000, loop.quit)
+                loop.exec()
+            self.assertEqual(clone.result.extra['engine'], 'python')
+            self.assertIsNot(clone.result, self.window.result)
+            self.assertEqual(self.window.notes.toPlainText(), 'Original')
+            clone.dynamic_fields['bodies'].setValue(14)
+            self.assertEqual(self.window.collect_config().parameters['bodies'], 8)
+            self.assertTrue(clone.dirty)
+            self.assertFalse(self.window.dirty)
+        finally:
+            clone.close()
+
     def test_neumorphic_slider_accepts_mouse_and_keyboard(self):
         self.window.navigate_section('laboratorio');self.app.processEvents()
         slider=self.window.timeline;slider.setRange(0,1000)

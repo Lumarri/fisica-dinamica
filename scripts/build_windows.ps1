@@ -1,12 +1,11 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Set-Location (Split-Path -Parent $PSScriptRoot)
-$DynamisPython = Join-Path (Get-Location) '.venv\Scripts\python.exe'
-if (-not (Test-Path $DynamisPython)) {
-    throw 'Primero crea .venv con Python 3.11 o posterior. Consulta README.md.'
-}
-& $DynamisPython -m pip install -r requirements-build.txt
-if ($LASTEXITCODE -ne 0) { throw 'No se pudieron instalar las dependencias de compilacion.' }
+& py -3 scripts/prepare_env.py build
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar .venv-build. Comprueba MSVC y Windows SDK.' }
+$DynamisPython = Join-Path (Get-Location) '.venv-build\Scripts\python.exe'
 & $DynamisPython -m PyInstaller --noconfirm --clean Dynamis.spec
 if ($LASTEXITCODE -ne 0) { throw 'La compilacion no se completo.' }
-Write-Host 'Ejecutable creado: dist\Dynamis.exe'
+$check = Start-Process -FilePath 'dist\Dynamis.exe' -ArgumentList '--smoke-test','build-smoke','--require-native' -Wait -PassThru
+if ($check.ExitCode -ne 0) { throw 'Fallo la verificacion del motor C++ empaquetado.' }
+Write-Host 'Ejecutable verificado en dist\Dynamis.exe'

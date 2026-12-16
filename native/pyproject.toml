@@ -1,0 +1,9 @@
+[build-system]
+requires = ["setuptools>=70", "pybind11>=2.13,<4"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dynamis-native"
+version = "2.3.0"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26,<3"]

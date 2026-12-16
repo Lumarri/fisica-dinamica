@@ -42,6 +42,8 @@ jobs:
           assert run['head_repository']['full_name'] == repo
           print('Successful trusted Windows build verified.')
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.expected_sha }}
       - uses: actions/download-artifact@v4
         with:
           name: Dynamis-Windows-x64
@@ -58,6 +60,10 @@ jobs:
           assert report['status'] == 'passed' and len(report['models']) > 0
           assert report['font_families']['interface'].startswith('Space Grotesk')
           assert 'cmr10' in report['font_families']['numbers'].lower()
+          assert report['particle_engines'] == {'gas_box':'cpp', 'nbody':'cpp'}
+          timings = json.loads((root/'build-smoke/benchmark.json').read_text(encoding='utf-8'))
+          assert timings['os'] == 'Windows' and timings['repetitions'] >= 3
+          assert {c['example'] for c in timings['cases']} == {'gas_dilute','gravity_disk','electric_cloud'}
           binary = (root/'dist/Dynamis.exe').read_bytes()
           assert binary[:2] == b'MZ'
           pe = struct.unpack_from('<I', binary, 0x3c)[0]
@@ -69,11 +75,16 @@ jobs:
       - name: Publish the verified executable
         shell: python
         run: |
+          from pathlib import Path
           import json, os, subprocess
           repo = os.environ['GITHUB_REPOSITORY']
           tag = os.environ['RELEASE_TAG']
           sha = os.environ['EXPECTED_SHA']
           assets = ['release-package/dist/Dynamis.exe', 'release-package/SHA256SUMS.txt', 'release-package/build-smoke/verification.json']
+          assets.append('release-package/build-smoke/benchmark.json')
+          notes = Path('docs/CHANGELOG.md').read_text(encoding='utf-8').split('\n---\n', 1)[0]
+          assert notes.splitlines()[0] == '# Dynamis '+tag.removeprefix('v')
+          Path('release-notes.md').write_text(notes, encoding='utf-8')
           existing = subprocess.run(['gh', 'release', 'view', tag, '--repo', repo, '--json', 'url'], capture_output=True, text=True)
           if existing.returncode == 0:
               ref = json.loads(subprocess.check_output(['gh', 'api', f'repos/{repo}/git/ref/tags/{tag}']))
@@ -82,4 +93,4 @@ jobs:
           else:
               assert 'release not found' in existing.stderr.lower() or 'http 404' in existing.stderr.lower(), existing.stderr
               subprocess.run(['gh', 'release', 'create', tag, *assets, '--repo', repo, '--target', sha,
-                              '--title', 'Dynamis '+tag.removeprefix('v'), '--notes-file', 'docs/CHANGELOG.md', '--latest'], check=True)
+                              '--title', 'Dynamis '+tag.removeprefix('v'), '--notes-file', 'release-notes.md', '--latest'], check=True)

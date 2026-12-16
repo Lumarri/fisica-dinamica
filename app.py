@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication
 from desktop import MainWindow, setup_style
 
 
-def smoke_test(app, directory):
+def smoke_test(app, directory, *, require_native=False):
     """Verifica también el ejecutable empaquetado: Qt, SciPy y las figuras."""
     from experiments import ExperimentConfig, run_experiment
     from models import SolverSettings
@@ -19,7 +19,7 @@ def smoke_test(app, directory):
     window = MainWindow(auto_run=False)
     window.resize(1460,940)
     window.show()
-    report = {'status': 'failed', 'models': [], 'examples': len(EXAMPLES), 'edition': '2.2'}
+    report = {'status': 'failed', 'models': [], 'examples': len(EXAMPLES), 'edition': '2.3', 'particle_engines': {}}
     try:
         from PySide6.QtGui import QFont,QFontInfo
         report['font_families']={'interface':QFontInfo(app.font()).family(),
@@ -34,7 +34,12 @@ def smoke_test(app, directory):
             config = ExperimentConfig(model=model, duration=min(spec.duration,4), count=100,
                                       solver=SolverSettings(points=300))
             window.apply_config(config)
-            window.accept_result(run_experiment(config))
+            result = run_experiment(config)
+            if model in {'gas_box', 'nbody'}:
+                report['particle_engines'][model] = result.extra['engine']
+                if require_native and result.extra['engine'] != 'cpp':
+                    raise RuntimeError('El paquete no ha ejecutado el motor C++ para '+model)
+            window.accept_result(result)
             for canvas in [window.scene, window.analysis, window.formulas]:
                 canvas.draw()
             window.timeline.setValue(len(window.result.t)//2)
@@ -65,13 +70,14 @@ def smoke_test(app, directory):
 def main():
     parser = argparse.ArgumentParser(description='Dynamis · Laboratorio de física de escritorio')
     parser.add_argument('--smoke-test', metavar='DIRECTORIO', help=argparse.SUPPRESS)
+    parser.add_argument('--require-native', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     app = QApplication([sys.argv[0]])
     app.setApplicationName('Dynamis')
     app.setOrganizationName('FisicaDinamica')
     setup_style(app)
     if args.smoke_test:
-        return smoke_test(app, args.smoke_test)
+        return smoke_test(app, args.smoke_test, require_native=args.require_native)
     window = MainWindow()
     window.show()
     return app.exec()

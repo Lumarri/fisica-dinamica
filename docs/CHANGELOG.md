@@ -1,3 +1,15 @@
+# Dynamis 2.3.0
+
+Descarga **Dynamis.exe** y ábrelo en Windows x64. Incluye los dos motores y conserva los 30 modelos y 68 ejemplos. Funciona sin instalar Python ni un compilador.
+
+- **C++17** acelera los choques del gas y la integración de N cuerpos con fuerzas gravitatorias o eléctricas. Cada ventana permite elegir entre C++ y Python y muestra el tiempo de cálculo.
+- **Entornos** abre experimentos en ventanas independientes. Con **Ctrl+Mayús+N** puedes duplicar uno para comparar parámetros, motores o semillas.
+- **Datos** permite recorrer todas las filas y solo da formato a las celdas que se consultan.
+- **VS Code** incluye tareas para preparar entornos separados de Python, Python con C++ y empaquetado.
+- **Verificación** incluye los informes `verification.json` y `benchmark.json`. Este último compara tiempos y diferencias numéricas de tres ejemplos en Windows, sin medir el dibujo.
+
+---
+
 # Dynamis 2.2.0
 
 Programa nativo para Windows x64: **30 modelos, 68 ejemplos y nueve secciones**.

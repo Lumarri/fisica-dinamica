@@ -1,0 +1,71 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Dynamis · Preparar Python",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "scripts/prepare_env.py",
+        "python"
+      ],
+      "windows": {
+        "command": "py",
+        "args": [
+          "-3",
+          "scripts/prepare_env.py",
+          "python"
+        ]
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Dynamis · Preparar Python + C++17",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "scripts/prepare_env.py",
+        "cpp"
+      ],
+      "windows": {
+        "command": "py",
+        "args": [
+          "-3",
+          "scripts/prepare_env.py",
+          "cpp"
+        ]
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Dynamis · Preparar empaquetado",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "scripts/prepare_env.py",
+        "build"
+      ],
+      "windows": {
+        "command": "py",
+        "args": [
+          "-3",
+          "scripts/prepare_env.py",
+          "build"
+        ]
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Dynamis · Comparar motores",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv-cpp/bin/python",
+      "windows": {
+        "command": "${workspaceFolder}/.venv-cpp/Scripts/python.exe"
+      },
+      "args": [
+        "scripts/benchmark.py"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}
