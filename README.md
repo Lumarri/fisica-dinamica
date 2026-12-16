@@ -2,9 +2,15 @@
 
 Programa nativo para **Windows x64**, con **30 modelos**, **68 ejemplos guiados** y un catálogo de **28 especies de partículas**. Incluye mecánica, dinámica no lineal, probabilidades, electromagnetismo relativista y modelos introductorios de física de partículas y cuántica. La interfaz usa Qt y Matplotlib y trabaja localmente.
 
+[**Descargar Dynamis para Windows x64**](https://github.com/Lumarri/fisica-dinamica/releases/latest/download/Dynamis.exe) · [Ver las 10 capturas](docs/capturas/README.md) · [Guía de modelos](docs/MODELOS.md)
+
+[![Dynamis muestra la evolución de un oscilador, un histograma de posiciones finales y la estimación de probabilidad para 5000 realizaciones.](docs/capturas/probabilidad.png)](docs/capturas/probabilidad.png)
+
+*En este experimento, el 24,64 % de las 5000 realizaciones acaba por encima de 0,5 m. La línea naranja del histograma marca ese umbral.*
+
 ## Descargar y ejecutar en Windows
 
-**Descarga directa:** [última versión para Windows x64](https://github.com/Lumarri/fisica-dinamica/releases/latest). Descarga `Dynamis.exe` y ábrelo; no requiere instalar Python.
+Abre `Dynamis.exe` para empezar. El programa incluye Python y el motor C++17. La [última versión](https://github.com/Lumarri/fisica-dinamica/releases/latest) incluye también los informes de verificación y rendimiento.
 
 También se conservan los paquetes de verificación de cada compilación:
 
@@ -39,6 +45,12 @@ En **Ejecutar y depurar** selecciona **Dynamis · Python + C++17** o **Dynamis �
 También puedes abrir `Iniciar_Dynamis.bat` para preparar y usar el entorno de Python. En Linux y macOS usa `python3` en lugar de `py -3` y, por ejemplo, `.venv-cpp/bin/python app.py`. En Ubuntu y Debian, Qt necesita `libegl1` y `libopengl0`. Para compilar la extensión instala también un compilador C++17 y los encabezados de Python.
 
 ## Diseño y secciones
+
+| Atractor de Lorenz | Difusión en una red de 32 nodos |
+| :---: | :---: |
+| [![Dos trayectorias en el espacio de estados de Lorenz.](docs/capturas/lorenz.png)](docs/capturas/lorenz.png) | [![Retícula tridimensional con una escala de color para la cantidad difundida.](docs/capturas/difusion.png)](docs/capturas/difusion.png) |
+
+[Explorar la galería completa de Dynamis](docs/capturas/README.md)
 
 Tema **neumórfico oscuro en azul marino**, con superficies de doble sombra, controles hundidos y estados activos en azul hielo. **Space Grotesk** se incluye para la interfaz; **Computer Modern**, la tipografía clásica de LaTeX, se usa en fórmulas, lecturas científicas, entradas numéricas y datos. No hace falta instalar fuentes ni una distribución de TeX para usar el programa.
 
